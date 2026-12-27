@@ -1,8 +1,7 @@
 # amdkds
 
 `amdkds` fetches certificates and revocation lists from the
-[AMD Key Distribution Service][kds]. It parses both without
-verifying their authenticity.
+[AMD Key Distribution Service][kds].
 
 ## Try it
 
