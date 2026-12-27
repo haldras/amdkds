@@ -8,6 +8,9 @@ and leave real KDS request URLs and attestation reports out of logs.
 Send a pull request against `main`. Keep it to one change and explain
 why you need it. Add a test that reproduces a bug before fixing it.
 
+Give each behavior its own named test. Use Testify `require` for
+prerequisites and `assert` for results. Do not use table-driven tests.
+
 ## Build and test
 
 Use the Go version in [go.mod]. The client and CLI use only the Go
@@ -25,7 +28,7 @@ AMD, run the live test separately. It requests Milan product data
 and sends no hardware identifiers.
 
 ```sh
-AMDKDS_LIVE=1 go test -count=1 -run '^TestLiveKDS$' -v .
+AMDKDS_LIVE=1 go test -count=1 -run '^TestLiveKDS' -v .
 ```
 
 [CI] checks formatting, dependencies, license headers and lint,

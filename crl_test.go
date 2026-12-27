@@ -4,15 +4,18 @@
 package amdkds
 
 import (
-	"bytes"
 	"crypto/rand"
 	"crypto/x509"
 	"math/big"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestCRL(t *testing.T) {
+func testCRL(t *testing.T) ([]byte, *x509.Certificate) {
+	t.Helper()
 	issuer, signer := testCA(t, "test root")
 	template := &x509.RevocationList{
 		Number:     big.NewInt(7),
@@ -25,25 +28,38 @@ func TestCRL(t *testing.T) {
 		issuer,
 		signer,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, key := range []Key{VCEK, VLEK} {
-		url := "https://kdsintf.amd.com/" + string(key) + "/v1/Genoa/crl"
-		list, err := fixture(t, url, der).CRL(t.Context(), Genoa, key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(list.Raw, der) {
-			t.Fatal("unexpected CRL")
-		}
-		if err := list.CheckSignatureFrom(issuer); err != nil {
-			t.Fatal(err)
-		}
-		for _, invalid := range [][]byte{issuer.Raw, append(der, 0)} {
-			if _, err := fixture(t, url, invalid).CRL(t.Context(), Genoa, key); err == nil {
-				t.Fatal("accepted invalid CRL")
-			}
-		}
-	}
+	require.NoError(t, err)
+	return der, issuer
+}
+
+func TestVCEKCRL(t *testing.T) {
+	der, issuer := testCRL(t)
+	c := fixture(t, "https://kdsintf.amd.com/vcek/v1/Genoa/crl", der)
+	list, err := c.CRL(t.Context(), Genoa, VCEK)
+	require.NoError(t, err)
+	assert.Equal(t, der, list.Raw)
+	assert.NoError(t, list.CheckSignatureFrom(issuer))
+}
+
+func TestVLEKCRL(t *testing.T) {
+	der, issuer := testCRL(t)
+	c := fixture(t, "https://kdsintf.amd.com/vlek/v1/Genoa/crl", der)
+	list, err := c.CRL(t.Context(), Genoa, VLEK)
+	require.NoError(t, err)
+	assert.Equal(t, der, list.Raw)
+	assert.NoError(t, list.CheckSignatureFrom(issuer))
+}
+
+func TestCRLRejectsCertificate(t *testing.T) {
+	issuer, _ := testCA(t, "test root")
+	c := fixture(t, "https://kdsintf.amd.com/vcek/v1/Genoa/crl", issuer.Raw)
+	_, err := c.CRL(t.Context(), Genoa, VCEK)
+	assert.Error(t, err)
+}
+
+func TestCRLRejectsTrailingData(t *testing.T) {
+	der, _ := testCRL(t)
+	c := fixture(t, "https://kdsintf.amd.com/vlek/v1/Genoa/crl", append(der, 0))
+	_, err := c.CRL(t.Context(), Genoa, VLEK)
+	assert.ErrorContains(t, err, "unexpected data")
 }

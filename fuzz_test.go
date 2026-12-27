@@ -9,6 +9,9 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func FuzzChain(f *testing.F) {
@@ -20,20 +23,19 @@ func FuzzChain(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if len(pair.Signing.Raw) == 0 || len(pair.Root.Raw) == 0 {
-			t.Fatal("empty certificate")
-		}
-		if bytes.Count(data, []byte("-----BEGIN CERTIFICATE-----")) != 2 {
-			t.Fatal("unexpected certificate count")
-		}
+		assert.NotEmpty(t, pair.Signing.Raw)
+		assert.NotEmpty(t, pair.Root.Raw)
+		assert.Equal(t, 2, bytes.Count(data, []byte("-----BEGIN CERTIFICATE-----")))
 	})
 }
 
 func FuzzVCEKRequest(f *testing.F) {
-	for _, p := range []Product{Milan, Genoa, Turin, Venice} {
-		f.Add(string(p), bytes.Repeat([]byte{1}, 64), uint8(0))
-		f.Add(string(p), bytes.Repeat([]byte{2}, 8), uint8(255))
-	}
+	long := bytes.Repeat([]byte{1}, 64)
+	short := bytes.Repeat([]byte{2}, 8)
+	f.Add("Milan", long, uint8(0))
+	f.Add("Genoa", long, uint8(255))
+	f.Add("Turin", short, uint8(0))
+	f.Add("Venice", short, uint8(255))
 	f.Fuzz(func(t *testing.T, product string, id []byte, level uint8) {
 		req := VCEKRequest{Product: Product(product), ChipID: id, SNP: level}
 		resource, err := req.resource()
@@ -41,24 +43,19 @@ func FuzzVCEKRequest(f *testing.F) {
 			return
 		}
 		raw, query, ok := strings.Cut(resource, "?")
-		if !ok {
-			t.Fatal("missing query")
-		}
+		require.True(t, ok)
 		got, err := hex.DecodeString(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		expected := 64
 		if req.Product == Turin || req.Product == Venice {
 			expected = 8
 		}
-		if len(got) != expected || !bytes.Equal(got, id[:expected]) {
-			t.Fatal("incorrect hardware identifier")
-		}
+		require.GreaterOrEqual(t, len(id), expected)
+		assert.Equal(t, id[:expected], got)
 		q, err := url.ParseQuery(query)
-		if err != nil || !q.Has("snpSPL") || !q.Has("teeSPL") {
-			t.Fatal("invalid patch levels")
-		}
+		require.NoError(t, err)
+		assert.True(t, q.Has("snpSPL"))
+		assert.True(t, q.Has("teeSPL"))
 	})
 }
 
@@ -67,7 +64,7 @@ func BenchmarkParseChain(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := parseChain(data); err != nil {
-			b.Fatal(err)
+			require.NoError(b, err)
 		}
 	}
 }

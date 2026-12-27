@@ -6,31 +6,43 @@ package amdkds
 import (
 	"os"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-// TestLiveKDS requests product data only. No chip ID or report is sent.
-// Signature checks here test consistency, not trust in a downloaded root.
-func TestLiveKDS(t *testing.T) {
+// Live checks use public product data only. Signature consistency does
+// not establish trust in the downloaded root.
+func liveChain(t *testing.T, key Key) *Chain {
+	t.Helper()
 	if os.Getenv("AMDKDS_LIVE") != "1" {
 		t.Skip("set AMDKDS_LIVE=1 to contact AMD")
 	}
-	var client Client
-	for _, key := range []Key{VCEK, VLEK} {
-		t.Run(string(key), func(t *testing.T) {
-			chain, err := client.Chain(t.Context(), Milan, key)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := chain.Signing.CheckSignatureFrom(chain.Root); err != nil {
-				t.Fatal(err)
-			}
-			crl, err := client.CRL(t.Context(), Milan, key)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := crl.CheckSignatureFrom(chain.Root); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
+	chain, err := (Client{}).Chain(t.Context(), Milan, key)
+	require.NoError(t, err)
+	return chain
+}
+
+func TestLiveKDSVCEKChain(t *testing.T) {
+	chain := liveChain(t, VCEK)
+	assert.NoError(t, chain.Signing.CheckSignatureFrom(chain.Root))
+}
+
+func TestLiveKDSVLEKChain(t *testing.T) {
+	chain := liveChain(t, VLEK)
+	assert.NoError(t, chain.Signing.CheckSignatureFrom(chain.Root))
+}
+
+func TestLiveKDSVCEKCRL(t *testing.T) {
+	chain := liveChain(t, VCEK)
+	list, err := (Client{}).CRL(t.Context(), Milan, VCEK)
+	require.NoError(t, err)
+	assert.NoError(t, list.CheckSignatureFrom(chain.Root))
+}
+
+func TestLiveKDSVLEKCRL(t *testing.T) {
+	chain := liveChain(t, VLEK)
+	list, err := (Client{}).CRL(t.Context(), Milan, VLEK)
+	require.NoError(t, err)
+	assert.NoError(t, list.CheckSignatureFrom(chain.Root))
 }
