@@ -19,8 +19,7 @@ OpenSSL shows who the first certificate belongs to (`SEV-Milan`)
 and who signed it (`ARK-Milan`). To save the revocation list too,
 run `amdkds crl Milan -out crl.pem`.
 
-<details>
-<summary>Fetch a certificate for a specific chip</summary>
+## Fetch a certificate for a specific chip
 
 A Versioned Chip Endorsement Key (VCEK) certificate is specific to
 a chip and its firmware. Save the `CHIP_ID` from your SEV-SNP attestation
@@ -33,8 +32,6 @@ amdkds vcek Milan -bl 3 -tee 0 -snp 8 -ucode 115 -out chip.pem < chip-id.hex
 
 AMD receives the chip ID in the request URL. Keep that URL out of logs.
 Run `amdkds --help` for other processors.
-
-</details>
 
 ## Use it from Go
 
