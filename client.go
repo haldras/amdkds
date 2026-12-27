@@ -53,6 +53,9 @@ func (e *HTTPError) Error() string {
 const maxResponse = 4 << 20
 
 func (c Client) get(ctx context.Context, product Product, key Key, resource string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	switch product {
 	case Milan, Genoa, Turin, Venice:
 	default:
@@ -83,12 +86,18 @@ func (c Client) get(ctx context.Context, product Product, key Key, resource stri
 		return nil, requestError(ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, &HTTPError{StatusCode: resp.StatusCode, RetryAfter: resp.Header.Get("Retry-After")}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil {
 		return nil, requestError(ctx, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if len(data) > maxResponse {
 		return nil, errors.New("amdkds: response exceeds 4 MiB")
