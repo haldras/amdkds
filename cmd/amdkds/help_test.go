@@ -70,3 +70,41 @@ func TestMissingPatchLevelsShowChipUsage(t *testing.T) {
 	assert.Empty(t, out.String())
 	assert.Contains(t, stderr.String(), "-fmc")
 }
+
+func TestPipedHelpIsPlain(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("NO_COLOR", "")
+	assert.NotContains(t, helpOutput(t, "-h"), "\x1b")
+}
+
+func TestNoColor(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("NO_COLOR", "1")
+	assert.Empty(t, terminalColors())
+}
+
+func TestPlainTerminal(t *testing.T) {
+	t.Setenv("TERM", "dumb")
+	t.Setenv("NO_COLOR", "")
+	assert.Empty(t, terminalColors())
+}
+
+func TestTerminalHelpHighlightsCommands(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("NO_COLOR", "")
+	h := help{colors: terminalColors()}
+	h.overview()
+	assert.Contains(t, h.String(), "\x1b[1;36mchain   \x1b[0m")
+}
+
+func TestNarrowOverview(t *testing.T) {
+	h := help{narrow: true}
+	h.overview()
+	assert.NotRegexp(t, "(?m)^.{37}", h.String())
+}
+
+func TestNarrowChipHelp(t *testing.T) {
+	h := help{narrow: true}
+	h.command("vcek")
+	assert.NotRegexp(t, "(?m)^.{37}", h.String())
+}

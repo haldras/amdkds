@@ -13,8 +13,9 @@ prerequisites and `assert` for results. Do not use table-driven tests.
 
 ## Build and test
 
-Use the Go version in [go.mod]. The client and CLI use only the Go
-standard library. Run these checks from the repository root.
+Use the Go version in [go.mod]. The client uses only the Go
+standard library. The CLI uses `golang.org/x/term` to detect the
+terminal width. Run these checks from the repository root.
 
 ```sh
 go build ./cmd/amdkds
