@@ -81,7 +81,7 @@ func (c Client) get(ctx context.Context, product Product, key Key, resource stri
 	if err != nil {
 		return nil, requestError(ctx, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, &HTTPError{StatusCode: resp.StatusCode, RetryAfter: resp.Header.Get("Retry-After")}
 	}
