@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -105,6 +106,11 @@ func (e *transportError) Unwrap() error { return e.cause }
 func requestError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	// Client.Do wraps transport failures in a url.Error. Omit the URL
+	// even when callers inspect the wrapped error with errors.As.
+	if e, ok := err.(*url.Error); ok {
+		err = &url.Error{Op: e.Op, Err: e.Err}
 	}
 	return &transportError{cause: err}
 }
