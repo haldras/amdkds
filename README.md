@@ -10,7 +10,7 @@ without a chip ID or an AMD machine. You'll need Go 1.27.5 or
 later, OpenSSL and the Go binary directory on your `PATH`.
 
 ```sh
-go install github.com/haldras/amdkds/cmd/amdkds@v0.1.0
+go install github.com/haldras/amdkds/cmd/amdkds@v0.1.1
 amdkds chain Milan -out milan.pem
 openssl x509 -in milan.pem -noout -subject -issuer
 ```
@@ -35,7 +35,7 @@ Run `amdkds --help` for other processors.
 
 ## Use it from Go
 
-Add the client with `go get github.com/haldras/amdkds@v0.1.0`.
+Add the client with `go get github.com/haldras/amdkds@v0.1.1`.
 This prints the same `SEV-Milan` name you saw in OpenSSL.
 
 ```go
