@@ -6,28 +6,18 @@ package amdkds
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"testing"
-)
+	"testing/iotest"
 
-func TestCanceledBeforeSend(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	client := Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
-		t.Fatal("called transport after cancellation")
-		return nil, nil
-	})}
-	if _, err := client.Chain(ctx, Milan, VCEK); !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected cancellation, got %v", err)
-	}
-}
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
 
 type observedBody struct {
 	io.Reader
-	reads  int
-	closes int
+	reads, closes int
 }
 
 func (b *observedBody) Read(buf []byte) (int, error) {
@@ -35,9 +25,70 @@ func (b *observedBody) Read(buf []byte) (int, error) {
 	return b.Reader.Read(buf)
 }
 
-func (b *observedBody) Close() error {
-	b.closes++
-	return nil
+func (b *observedBody) Close() error { b.closes++; return nil }
+
+func (b *observedBody) client(status int, length int64) Client {
+	return Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: status, Body: b, ContentLength: length}, nil
+	})}
+}
+
+func TestSuccessfulResponseClosesBody(t *testing.T) {
+	data := testChain(t)
+	body := &observedBody{Reader: bytes.NewReader(data)}
+	_, err := body.client(200, int64(len(data))).Chain(t.Context(), Milan, VCEK)
+	require.NoError(t, err)
+	assert.Equal(t, 1, body.closes)
+}
+
+func TestStreamedResponseClosesBody(t *testing.T) {
+	body := &observedBody{Reader: bytes.NewReader(testChain(t))}
+	_, err := body.client(200, -1).Chain(t.Context(), Milan, VCEK)
+	require.NoError(t, err)
+	assert.Equal(t, 1, body.closes)
+}
+
+func TestRejectedStatusSkipsBody(t *testing.T) {
+	body := &observedBody{Reader: http.NoBody}
+	_, err := body.client(429, -1).Chain(t.Context(), Milan, VCEK)
+	require.Error(t, err)
+	assert.Zero(t, body.reads)
+	assert.Equal(t, 1, body.closes)
+}
+
+func TestOversizedResponseSkipsBody(t *testing.T) {
+	body := &observedBody{Reader: http.NoBody}
+	_, err := body.client(200, maxResponse+1).Chain(t.Context(), Milan, VCEK)
+	require.ErrorIs(t, err, errResponseTooLarge)
+	assert.Zero(t, body.reads)
+	assert.Equal(t, 1, body.closes)
+}
+
+func TestStreamedSizeLimit(t *testing.T) {
+	body := &observedBody{Reader: bytes.NewReader(make([]byte, maxResponse+1))}
+	_, err := body.client(200, -1).Chain(t.Context(), Genoa, VCEK)
+	require.ErrorIs(t, err, errResponseTooLarge)
+	assert.Equal(t, 1, body.closes)
+}
+
+func TestInterruptedResponse(t *testing.T) {
+	data := io.MultiReader(bytes.NewReader(testChain(t)), iotest.ErrReader(io.ErrUnexpectedEOF))
+	body := &observedBody{Reader: data}
+	chain, err := body.client(200, -1).Chain(t.Context(), Milan, VCEK)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	assert.Nil(t, chain)
+	assert.Equal(t, 1, body.closes)
+}
+
+func TestCanceledBeforeSend(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	client := Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		require.FailNow(t, "called transport after cancellation")
+		return nil, nil
+	})}
+	_, err := client.Chain(ctx, Milan, VCEK)
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 type cancelOnRead struct {
@@ -54,16 +105,10 @@ func TestCanceledDuringRead(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	body := &observedBody{Reader: cancelOnRead{Reader: bytes.NewReader(testChain(t)), cancel: cancel}}
-	client := Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
-	})}
-	chain, err := client.Chain(ctx, Milan, VCEK)
-	if chain != nil || !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected cancellation, got %v", err)
-	}
-	if body.closes != 1 {
-		t.Errorf("closed body %d times", body.closes)
-	}
+	chain, err := body.client(200, -1).Chain(ctx, Milan, VCEK)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, chain)
+	assert.Equal(t, 1, body.closes)
 }
 
 func TestCanceledBeforeRead(t *testing.T) {
@@ -72,45 +117,10 @@ func TestCanceledBeforeRead(t *testing.T) {
 	body := &observedBody{Reader: bytes.NewReader(testChain(t))}
 	client := Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
 		cancel()
-		return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+		return &http.Response{StatusCode: 200, Body: body}, nil
 	})}
-	chain, err := client.Chain(ctx, Milan, VCEK)
-	if chain != nil || !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected cancellation, got %v", err)
-	}
-	if body.reads != 0 || body.closes != 1 {
-		t.Fatalf("unexpected reads %d, closes %d", body.reads, body.closes)
-	}
-}
-func TestResponseLifetime(t *testing.T) {
-	data := testChain(t)
-	for _, tc := range []struct {
-		name      string
-		status    int
-		length    int64
-		skipRead  bool
-		wantError bool
-	}{
-		{name: "success", status: 200, length: int64(len(data))},
-		{name: "unknown length", status: 200, length: -1},
-		{name: "rate limited", status: 429, skipRead: true, wantError: true},
-		{name: "too large", status: 200, length: maxResponse + 1, skipRead: true, wantError: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			body := &observedBody{Reader: bytes.NewReader(data)}
-			client := Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
-				return &http.Response{StatusCode: tc.status, ContentLength: tc.length, Body: body}, nil
-			})}
-			_, err := client.Chain(t.Context(), Milan, VCEK)
-			if (err != nil) != tc.wantError {
-				t.Errorf("unexpected result: %v", err)
-			}
-			if tc.skipRead && body.reads != 0 {
-				t.Errorf("read body %d times", body.reads)
-			}
-			if body.closes != 1 {
-				t.Errorf("closed body %d times", body.closes)
-			}
-		})
-	}
+	_, err := client.Chain(ctx, Milan, VCEK)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Zero(t, body.reads)
+	assert.Equal(t, 1, body.closes)
 }
