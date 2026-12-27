@@ -23,9 +23,9 @@ import (
 var version = "devel"
 
 const usage = `Usage:
-  amdkds chain PRODUCT [-vlek]
-  amdkds crl PRODUCT [-vlek]
-  amdkds vcek PRODUCT [patch levels] < chip-id.hex
+  amdkds chain PRODUCT [-vlek] [-out FILE]
+  amdkds crl PRODUCT [-vlek] [-out FILE]
+  amdkds vcek PRODUCT [patch levels] [-out FILE] < chip-id.hex
 
 Products and required decimal patch levels:
   Milan, Genoa   -bl N -tee N -snp N -ucode N
@@ -34,7 +34,9 @@ Products and required decimal patch levels:
 
 chain and crl use the VCEK hierarchy by default.
 vcek sends the hexadecimal chip ID on standard input to AMD.
-Output is PEM. Verify the result before trusting it.
+Write PEM to stdout or use -out to replace a file after a successful download.
+An abrupt exit can leave a private .amdkds-* file beside the destination.
+Verify the result before trusting it.
 `
 
 func main() {
@@ -92,9 +94,31 @@ func (c command) run(ctx context.Context, args []string) int {
 		_, _ = fmt.Fprint(c.stderr, usage)
 		return 2
 	}
+	var path string
+	fs.Func("out", "replace FILE with PEM output", func(s string) error {
+		if s == "" || path != "" {
+			return errors.New("expected one output path")
+		}
+		path = s
+		return nil
+	})
 	if err := fs.Parse(args[2:]); err != nil || fs.NArg() != 0 {
 		_, _ = fmt.Fprint(c.stderr, usage)
 		return 2
+	}
+	emit := func(label string, values ...[]byte) int {
+		write := func(w io.Writer) error {
+			for _, der := range values {
+				if err := pem.Encode(w, &pem.Block{Type: label, Bytes: der}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if path == "" {
+			return c.report(write(c.out))
+		}
+		return c.report(saveFile(ctx, path, write))
 	}
 	key := amdkds.VCEK
 	if vlek {
@@ -106,19 +130,20 @@ func (c command) run(ctx context.Context, args []string) int {
 		if err != nil {
 			return c.report(err)
 		}
-		if err := c.write("CERTIFICATE", pair.Signing.Raw); err != nil {
-			return c.report(err)
-		}
-		return c.report(c.write("CERTIFICATE", pair.Root.Raw))
+		return emit("CERTIFICATE", pair.Signing.Raw, pair.Root.Raw)
 	case "crl":
 		list, err := c.client.CRL(ctx, product, key)
 		if err != nil {
 			return c.report(err)
 		}
-		return c.report(c.write("X509 CRL", list.Raw))
+		return emit("X509 CRL", list.Raw)
 	default:
 		required := 0
-		fs.VisitAll(func(*flag.Flag) { required++ })
+		fs.VisitAll(func(f *flag.Flag) {
+			if f.Name != "out" || path != "" {
+				required++
+			}
+		})
 		if fs.NFlag() != required {
 			_, _ = fmt.Fprint(c.stderr, usage)
 			return 2
@@ -132,12 +157,8 @@ func (c command) run(ctx context.Context, args []string) int {
 		if err != nil {
 			return c.report(err)
 		}
-		return c.report(c.write("CERTIFICATE", cert.Raw))
+		return emit("CERTIFICATE", cert.Raw)
 	}
-}
-
-func (c command) write(label string, der []byte) error {
-	return pem.Encode(c.out, &pem.Block{Type: label, Bytes: der})
 }
 
 func (c command) report(err error) int {
