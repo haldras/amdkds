@@ -22,23 +22,6 @@ import (
 
 var version = "devel"
 
-const usage = `Usage:
-  amdkds chain PRODUCT [-vlek] [-out FILE]
-  amdkds crl PRODUCT [-vlek] [-out FILE]
-  amdkds vcek PRODUCT [patch levels] [-out FILE] < chip-id.hex
-
-Products and required decimal patch levels:
-  Milan, Genoa   -bl N -tee N -snp N -ucode N
-  Turin          -bl N -tee N -snp N -ucode N -fmc N
-  Venice         -tee N -snp N -fmc N
-
-chain and crl use the VCEK hierarchy by default.
-vcek sends the hexadecimal chip ID on standard input to AMD.
-Write PEM to stdout or use -out to replace a file after a successful download.
-An abrupt exit can leave a private .amdkds-* file beside the destination.
-Verify the result before trusting it.
-`
-
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	app := command{client: amdkds.Client{}, in: os.Stdin, out: os.Stdout, stderr: os.Stderr}
@@ -63,13 +46,17 @@ func (c command) run(ctx context.Context, args []string) int {
 			_, err := fmt.Fprintln(c.out, version)
 			return c.report(err)
 		case "-h", "--help", "help":
-			_, err := fmt.Fprint(c.out, usage)
-			return c.report(err)
+			return c.report(writeHelp(c.out, ""))
 		}
 	}
 	if len(args) < 2 {
-		_, _ = fmt.Fprint(c.stderr, usage)
-		return 2
+		return c.usage("")
+	}
+	if len(args) == 2 && (args[1] == "-h" || args[1] == "--help") {
+		switch args[0] {
+		case "chain", "crl", "vcek":
+			return c.report(writeHelp(c.out, args[0]))
+		}
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -91,8 +78,7 @@ func (c command) run(ctx context.Context, args []string) int {
 			return 2
 		}
 	default:
-		_, _ = fmt.Fprint(c.stderr, usage)
-		return 2
+		return c.usage("")
 	}
 	var path string
 	fs.Func("out", "replace FILE with PEM output", func(s string) error {
@@ -102,9 +88,12 @@ func (c command) run(ctx context.Context, args []string) int {
 		path = s
 		return nil
 	})
-	if err := fs.Parse(args[2:]); err != nil || fs.NArg() != 0 {
-		_, _ = fmt.Fprint(c.stderr, usage)
-		return 2
+	err := fs.Parse(args[2:])
+	if errors.Is(err, flag.ErrHelp) {
+		return c.report(writeHelp(c.out, args[0]))
+	}
+	if err != nil || fs.NArg() != 0 {
+		return c.usage(args[0])
 	}
 	emit := func(label string, values ...[]byte) int {
 		write := func(w io.Writer) error {
@@ -145,8 +134,7 @@ func (c command) run(ctx context.Context, args []string) int {
 			}
 		})
 		if fs.NFlag() != required {
-			_, _ = fmt.Fprint(c.stderr, usage)
-			return 2
+			return c.usage("vcek")
 		}
 		id, err := readID(c.in)
 		if err != nil {
