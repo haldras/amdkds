@@ -82,3 +82,35 @@ func TestCanceledBeforeRead(t *testing.T) {
 		t.Fatalf("unexpected reads %d, closes %d", body.reads, body.closes)
 	}
 }
+func TestResponseLifetime(t *testing.T) {
+	data := testChain(t)
+	for _, tc := range []struct {
+		name      string
+		status    int
+		length    int64
+		skipRead  bool
+		wantError bool
+	}{
+		{name: "success", status: 200, length: int64(len(data))},
+		{name: "unknown length", status: 200, length: -1},
+		{name: "rate limited", status: 429, skipRead: true, wantError: true},
+		{name: "too large", status: 200, length: maxResponse + 1, skipRead: true, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := &observedBody{Reader: bytes.NewReader(data)}
+			client := Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: tc.status, ContentLength: tc.length, Body: body}, nil
+			})}
+			_, err := client.Chain(t.Context(), Milan, VCEK)
+			if (err != nil) != tc.wantError {
+				t.Errorf("unexpected result: %v", err)
+			}
+			if tc.skipRead && body.reads != 0 {
+				t.Errorf("read body %d times", body.reads)
+			}
+			if body.closes != 1 {
+				t.Errorf("closed body %d times", body.closes)
+			}
+		})
+	}
+}

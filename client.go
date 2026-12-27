@@ -52,6 +52,8 @@ func (e *HTTPError) Error() string {
 
 const maxResponse = 4 << 20
 
+var errResponseTooLarge = errors.New("amdkds: response exceeds 4 MiB")
+
 func (c Client) get(ctx context.Context, product Product, key Key, resource string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -92,6 +94,10 @@ func (c Client) get(ctx context.Context, product Product, key Key, resource stri
 	if resp.StatusCode != http.StatusOK {
 		return nil, &HTTPError{StatusCode: resp.StatusCode, RetryAfter: resp.Header.Get("Retry-After")}
 	}
+	if resp.ContentLength > maxResponse {
+		return nil, errResponseTooLarge
+	}
+	// Keep the read limit for streamed and transparently decompressed bodies.
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil {
 		return nil, requestError(ctx, err)
@@ -100,7 +106,7 @@ func (c Client) get(ctx context.Context, product Product, key Key, resource stri
 		return nil, err
 	}
 	if len(data) > maxResponse {
-		return nil, errors.New("amdkds: response exceeds 4 MiB")
+		return nil, errResponseTooLarge
 	}
 	return data, nil
 }
