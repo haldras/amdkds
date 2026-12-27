@@ -1,14 +1,13 @@
 # amdkds
 
 `amdkds` fetches certificates and revocation lists from the
-[AMD Key Distribution Service][kds]. You can use them to check
-the signature on an SEV-SNP attestation report.
+[AMD Key Distribution Service][kds].
 
 ## Try it
 
-You can fetch the Milan signing chain without an AMD machine or a
-chip ID. This example uses Go 1.27.5 or later, OpenSSL and the Go
-binary directory on your `PATH`.
+For example, you can fetch the Milan signing chain without an AMD
+machine or a chip ID. You'll need Go 1.27.5 or later, OpenSSL and
+the Go binary directory on your `PATH`.
 
 ```sh
 go install github.com/haldras/amdkds/cmd/amdkds@main
@@ -22,8 +21,9 @@ the VCEK chain by default. Add `-vlek` for the VLEK chain.
 ## Fetch a chip certificate
 
 A Versioned Chip Endorsement Key (VCEK) certificate depends on the
-chip and its firmware. Save the report's `CHIP_ID` as hex without
-`0x` and replace the example values with its `REPORTED_TCB` levels.
+chip and its firmware. Save the `CHIP_ID` from your SEV-SNP report
+as hex without `0x` and replace the example values with the patch
+levels from the same report's `REPORTED_TCB` field.
 
 ```sh
 amdkds vcek Milan -bl 3 -tee 0 -snp 8 -ucode 115 < chip-id.hex > chip.pem
