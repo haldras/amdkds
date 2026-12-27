@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -78,5 +79,12 @@ func TestTransportError(t *testing.T) {
 	_, err := c.VCEK(t.Context(), req)
 	if !errors.Is(err, failure) || strings.Contains(err.Error(), "abab") {
 		t.Fatal("expected redacted transport error with cause")
+	}
+	var requestErr *url.Error
+	if !errors.As(err, &requestErr) || requestErr.Op != "Get" {
+		t.Fatal("missing HTTP operation")
+	}
+	if requestErr.URL != "" {
+		t.Fatal("the wrapped HTTP error retained the chip-specific URL")
 	}
 }
