@@ -1,7 +1,8 @@
 # amdkds
 
 `amdkds` fetches certificates and revocation lists from the
-[AMD Key Distribution Service][kds].
+[AMD Key Distribution Service][kds]. It parses both without
+verifying their authenticity.
 
 ## Try it
 
@@ -22,9 +23,9 @@ run `amdkds crl Milan -out crl.pem`.
 ## Fetch a certificate for a specific chip
 
 A Versioned Chip Endorsement Key (VCEK) certificate is specific to
-a chip and its firmware. Save the `CHIP_ID` from your SEV-SNP attestation
-report as hex in `chip-id.hex` without `0x`. Replace the example numbers
-with the patch levels from the report's `REPORTED_TCB` field.
+a chip and its firmware. Save your chip ID as hexadecimal digits in
+`chip-id.hex` without the `0x` prefix. Replace the example numbers
+with your firmware's patch levels.
 
 ```sh
 amdkds vcek Milan -bl 3 -tee 0 -snp 8 -ucode 115 -out chip.pem < chip-id.hex
@@ -47,13 +48,4 @@ if err != nil {
 fmt.Println(chain.Signing.Subject.CommonName)
 ```
 
-## Verification
-
-`amdkds` fetches and parses certificates. Before trusting a report,
-verify the chain against an independently trusted [AMD root][amd],
-then check revocation. For a VCEK, match the chip ID and patch levels
-to the report. Check the report's signature, freshness and expected
-VM properties too.
-
 [kds]: https://docs.amd.com/v/u/en-US/57230
-[amd]: https://www.amd.com/en/developer/sev.html
